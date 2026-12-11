@@ -101,9 +101,8 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="detour.cpp" />
-    <ClCompile Include="LDasm.c">
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">NotUsing</PrecompiledHeader>
-      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+    <ClCompile Include="LDasm.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="threads.cpp" />
     <ClCompile Include="TRAMPOLINE.cpp" />

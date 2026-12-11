@@ -21,7 +21,7 @@
 #define OP_PREFIX           0x80
 
 
-static unsigned char flags_table[256] = 
+static const unsigned char flags_table[256] = 
 {
     /* 00 */    OP_MODRM,
     /* 01 */    OP_MODRM,
@@ -296,7 +296,7 @@ static unsigned char flags_table[256] =
     /* FF */    OP_MODRM
 };
 
-static unsigned char flags_table_ex[256] = 
+static const unsigned char flags_table_ex[256] = 
 {
     /* 0F00 */    OP_MODRM,
     /* 0F01 */    OP_MODRM,

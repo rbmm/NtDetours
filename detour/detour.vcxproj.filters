@@ -18,7 +18,7 @@
     <ClCompile Include="detour.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="LDasm.c">
+    <ClCompile Include="LDasm.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="TRAMPOLINE.cpp">

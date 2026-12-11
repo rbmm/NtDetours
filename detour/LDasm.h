@@ -24,11 +24,6 @@ typedef unsigned __int64 uint64_t;
     #define is_x64 0
 #endif//USE64
 
-#ifdef __cplusplus
-extern "C"
-{
-#endif
-
 #define F_INVALID       0x01
 #define F_PREFIX        0x02
 #define F_REX           0x04
@@ -53,7 +48,3 @@ typedef struct _ldasm_data
 } ldasm_data;
 
 uint8_t  __fastcall ldasm( void *code, ldasm_data *ld, uint32_t is64 );
-
-#ifdef __cplusplus
-}
-#endif

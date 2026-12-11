@@ -70,17 +70,18 @@ class Z_DETOUR_REGION
 
 	static void _free(Z_DETOUR_TRAMPOLINE* pTramp);
 
-	static ULONG GetAllocationGranularity(PULONG_PTR pMaximumUserModeAddress)
+	static ULONG GetAllocationGranularity()
 	{
 		SYSTEM_BASIC_INFORMATION sbi;
 		if (0 > NtQuerySystemInformation(SystemBasicInformation, &sbi, sizeof(sbi), 0)) __debugbreak();
-		*pMaximumUserModeAddress = sbi.MaximumUserModeAddress;
+		MinimumUserModeAddress = sbi.MinimumUserModeAddress;
+		MaximumUserModeAddress = sbi.MaximumUserModeAddress;
 		return sbi.AllocationGranularity;
 	}
 
 public:
-	inline static ULONG_PTR MaximumUserModeAddress;
-	inline static ULONG AllocationGranularity = GetAllocationGranularity(&MaximumUserModeAddress);
+	inline static ULONG_PTR MinimumUserModeAddress, MaximumUserModeAddress;
+	inline static ULONG AllocationGranularity = GetAllocationGranularity();
 };
 
 Z_DETOUR_REGION::~Z_DETOUR_REGION()
@@ -128,6 +129,64 @@ Z_DETOUR_TRAMPOLINE* Z_DETOUR_REGION::alloc()
 
 #ifdef _WIN64
 
+NTSTATUS
+NTAPI
+MyAllocateVirtualMemoryEx(
+						  _In_ HANDLE ProcessHandle,
+						  _Inout_ PVOID* BaseAddress,
+						  _Inout_ PSIZE_T RegionSize,
+						  _In_ ULONG AllocationType,
+						  _In_ ULONG PageProtection,
+						  _Inout_updates_opt_(ExtendedParameterCount) PMEM_EXTENDED_PARAMETER ExtendedParameters,
+						  _In_ ULONG ExtendedParameterCount
+						  )
+{
+	if (1 != ExtendedParameterCount || MemExtendedParameterAddressRequirements != ExtendedParameters->Type)
+	{
+		return STATUS_INVALID_PARAMETER_MIX;
+	}
+
+	PMEM_ADDRESS_REQUIREMENTS mar = reinterpret_cast<PMEM_ADDRESS_REQUIREMENTS>(ExtendedParameters->Pointer);
+	ULONG_PTR addr, add = Z_DETOUR_REGION::AllocationGranularity - 1, mask = ~add;
+
+	NTSTATUS status;
+	MEMORY_BASIC_INFORMATION mbi;
+	ULONG_PTR LowestStartingAddress = (ULONG_PTR)mar->LowestStartingAddress;
+	ULONG_PTR HighestEndingAddress =  (ULONG_PTR)mar->HighestEndingAddress;
+
+	do 
+	{
+		if (0 > (status = NtQueryVirtualMemory(ProcessHandle,
+			(void*)LowestStartingAddress, MemoryBasicInformation, &mbi, sizeof(mbi), 0))) return status;
+
+		LowestStartingAddress = (UINT_PTR)mbi.BaseAddress + mbi.RegionSize;
+
+		if (mbi.State == MEM_FREE)
+		{
+			addr = ((UINT_PTR)mbi.BaseAddress + add) & mask;
+
+			if (addr < LowestStartingAddress && Z_DETOUR_REGION::AllocationGranularity <= (LowestStartingAddress - addr))
+			{
+				switch (status = NtAllocateVirtualMemory(ProcessHandle, (void**)&addr, 0, 
+					RegionSize, AllocationType, PageProtection))
+				{
+				case STATUS_CONFLICTING_ADDRESSES:
+					LowestStartingAddress = (UINT_PTR)mbi.BaseAddress;
+					break;
+				case STATUS_SUCCESS:
+					*BaseAddress = (PVOID)addr;
+					return STATUS_SUCCESS;
+				default: 
+					return status;
+				}
+			}
+		}
+
+	} while (LowestStartingAddress < HighestEndingAddress);
+
+	return STATUS_NOT_FOUND;
+}
+
 PVOID InitEx()
 {
 	union {
@@ -152,7 +211,7 @@ PVOID InitEx()
 		}
 	}
 
-	return 0;
+	return MyAllocateVirtualMemoryEx;
 }
 
 EXTERN_C {
@@ -168,60 +227,28 @@ void* Z_DETOUR_REGION::operator new(size_t, ULONG_PTR min, ULONG_PTR max)
 		max = MaximumUserModeAddress;
 	}
 
-	if (__imp_ZwAllocateVirtualMemoryEx)
+	if (min < MinimumUserModeAddress)
 	{
-		PVOID BaseAddress = 0;
-
-		MEM_ADDRESS_REQUIREMENTS mar = { (PVOID)min, (PVOID)max };
-		MEM_EXTENDED_PARAMETER mep = {
-			{ MemExtendedParameterAddressRequirements }, { (ULONG64)&mar }
-		};
-		return 0 > ZwAllocateVirtualMemoryEx(NtCurrentProcess(), &BaseAddress, &RegionSize, 
-			MEM_COMMIT|MEM_RESERVE, PAGE_EXECUTE_READWRITE, &mep, 1) ? 0 : BaseAddress;
+		min = MinimumUserModeAddress;
 	}
 
-	ULONG_PTR addr, add = AllocationGranularity - 1, mask = ~add;
+	PVOID BaseAddress = 0;
 
-	MEMORY_BASIC_INFORMATION mbi; 
-	do 
-	{
-		if (0 > NtQueryVirtualMemory(NtCurrentProcess(),
-			(void*)min, MemoryBasicInformation, &mbi, sizeof(mbi), 0)) return NULL;
+	MEM_ADDRESS_REQUIREMENTS mar = { (PVOID)min, (PVOID)max };
+	MEM_EXTENDED_PARAMETER mep = {
+		{ MemExtendedParameterAddressRequirements }, { (ULONG64)&mar }
+	};
 
-		min = (UINT_PTR)mbi.BaseAddress + mbi.RegionSize;
-
-		if (mbi.State == MEM_FREE)
-		{
-			addr = ((UINT_PTR)mbi.BaseAddress + add) & mask;
-
-			if (addr < min && AllocationGranularity <= (min - addr))
-			{
-
-				switch (NtAllocateVirtualMemory(NtCurrentProcess(), (void**)&addr, 0, 
-					&RegionSize, MEM_COMMIT|MEM_RESERVE, PAGE_EXECUTE_READWRITE))
-				{
-				case STATUS_CONFLICTING_ADDRESSES:
-					min = (UINT_PTR)mbi.BaseAddress;
-					break;
-				case STATUS_SUCCESS:
-					return (PVOID)addr;
-				default: 
-					return 0;
-				}
-			}
-		}
-
-	} while (min < max);
-
-	return NULL;
+	return 0 > ZwAllocateVirtualMemoryEx(NtCurrentProcess(), &BaseAddress, &RegionSize, 
+		MEM_COMMIT|MEM_RESERVE, PAGE_EXECUTE_READWRITE, &mep, 1) ? 0 : BaseAddress;
 }
 
 void ExpandRange(ULONG_PTR a, ULONG_PTR b, ULONG_PTR& min, ULONG_PTR& max)
 {
 	ULONG_PTR add = Z_DETOUR_REGION::AllocationGranularity - 1, mask = ~add, _a, _b;
 
-	_b = ((a + 0x80000000) & mask) - 1;
-	_a = (b + add - 0x80000000) & mask;
+	_b = ((a + MAXLONG) & mask) - 1;
+	_a = (b + add - MINLONG) & mask;
 
 	min = b < _a ? 0 : _a;
 	max = _b < a ? ULONG_PTR_MAX : _b;
