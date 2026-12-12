@@ -247,11 +247,11 @@ void ExpandRange(ULONG_PTR a, ULONG_PTR b, ULONG_PTR& min, ULONG_PTR& max)
 {
 	ULONG_PTR add = Z_DETOUR_REGION::AllocationGranularity - 1, mask = ~add, _a, _b;
 
-	_b = ((a + MAXLONG) & mask) - 1;
-	_a = (b + add - MINLONG) & mask;
+	_b = a +       0x80000000;
+	_a = b + add - 0x80000000;
 
-	min = b < _a ? 0 : _a;
-	max = _b < a ? ULONG_PTR_MAX : _b;
+	min = b < _a ? 0 : _a & mask;
+	max = _b < a ? 0 : _b & mask;
 }
 
 BOOL GetRangeForAddress(PVOID pv, ULONG_PTR& min, ULONG_PTR& max)
@@ -298,7 +298,7 @@ BOOL GetRangeForAddress(PVOID pv, ULONG_PTR& min, ULONG_PTR& max)
 
 void* Z_DETOUR_REGION::operator new(size_t)
 {
-	SIZE_T RegionSize = gAllocationGranularity;
+	SIZE_T RegionSize = AllocationGranularity;
 
 	PVOID BaseAddress = 0;
 
@@ -358,7 +358,7 @@ Z_DETOUR_TRAMPOLINE* Z_DETOUR_REGION::_alloc([[maybe_unused]] void* pvTarget)
 		} while (pRegion = pRegion->next);
 	}
 
-	if (pRegion = new(min, max) Z_DETOUR_REGION)
+	if (pRegion = new(min, max - 1) Z_DETOUR_REGION)
 	{
 		pTramp = pRegion->alloc();
 		pRegion->Release();

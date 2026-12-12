@@ -74,7 +74,7 @@ NTSTATUS SuspendAll(_Out_ ThreadInfo** ppti)
 	NTSTATUS status;
 	BOOL bClose = FALSE;
 
-	HANDLE UniqueThread = (HANDLE)GetCurrentThreadId();
+	HANDLE UniqueThread = reinterpret_cast<_TEB*>(NtCurrentTeb())->ClientId.UniqueThread;
 
 loop:
 	status = NtGetNextThread(NtCurrentProcess(), ThreadHandle, 
